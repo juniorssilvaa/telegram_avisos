@@ -2,30 +2,25 @@
 
 API em Python (FastAPI) para enviar avisos pelo Telegram usando a conta real do provedor. Pensada para montar no ERP/gateway via `POST /telegram/enviar`.
 
+Porta padrão na VPS: **9647** (para não conflitar com outros serviços).
+
 ---
 
 ## Instalação na VPS (recomendado)
 
-Depois de subir o projeto no servidor:
-
 ```bash
-cd telegram_avisos
+cd ~/telegram_avisos
+git pull
 chmod +x install.sh
 ./install.sh
 ```
 
 O instalador:
 
-1. Cria o `.venv` e instala as dependências
-2. Gera o `.env` com `HOST=0.0.0.0`
-3. **Mostra a `X-API-Key` e o JSON pronto** para colar no gateway do ERP
-
-Exemplo do que aparece ao final:
-
-```text
-X-API-Key (copie para o gateway do ERP):
-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-```
+1. Instala **somente** o necessário (`python3`, `python3-venv`, `pip`, `curl`) — **não** faz `apt upgrade`
+2. Cria o `.venv` e instala as dependências
+3. Gera o `.env` com `HOST=0.0.0.0` e `PORT=9647`
+4. **Mostra a `X-API-Key` e o JSON pronto** para colar no gateway do ERP
 
 ### Depois do install
 
@@ -37,7 +32,7 @@ nano .env
 source .venv/bin/activate
 python login.py
 
-# 3) Subir a API
+# 3) Subir a API na porta 9647
 python app.py
 # ou em segundo plano:
 # nohup python app.py > api.log 2>&1 &
@@ -49,11 +44,9 @@ Credenciais Telegram: https://my.telegram.org → API Development Tools.
 
 ## Montagem no ERP / gateway
 
-Cole no ERP (ajuste só a `url` se precisar):
-
 ```json
 {
-  "url": "http://IP_DA_VPS:8000/telegram/enviar",
+  "url": "http://IP_DA_VPS:9647/telegram/enviar",
   "timeout": 60,
   "do_post": 1,
   "request_json": 1,
@@ -68,9 +61,9 @@ Cole no ERP (ajuste só a `url` se precisar):
 }
 ```
 
-- `url`: IP ou domínio da VPS + `/telegram/enviar`
-- `X-API-Key`: a mesma chave impressa pelo `./install.sh` (também fica em `.env` como `API_KEY`)
-- `set_to` / `set_msg`: mapeiam telefone e mensagem do ERP para o body da API
+- `url`: IP/domínio da VPS + porta **9647** + `/telegram/enviar`
+- `X-API-Key`: a mesma chave impressa pelo `./install.sh`
+- `set_to` / `set_msg`: mapeiam telefone e mensagem do ERP
 
 ### Body enviado
 
@@ -80,8 +73,6 @@ Cole no ERP (ajuste só a `url` se precisar):
   "mensagem": "Olá! Seu boleto vence amanhã."
 }
 ```
-
-Telefone aceito: `DDD+número`, `55DDD...` ou `+55DDD...`.
 
 ---
 
@@ -96,7 +87,7 @@ Telefone aceito: `DDD+número`, `55DDD...` ou `+55DDD...`.
 ### Teste
 
 ```bash
-curl -X POST http://127.0.0.1:8000/telegram/enviar \
+curl -X POST http://127.0.0.1:9647/telegram/enviar \
   -H "X-API-Key: SUA_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -107,20 +98,9 @@ curl -X POST http://127.0.0.1:8000/telegram/enviar \
 
 ---
 
-## Erros comuns
-
-| Código | Significado |
-|--------|-------------|
-| `401` | `X-API-Key` inválida |
-| `404` | Número sem Telegram ou privacidade bloqueando busca |
-| `403` | Cliente bloqueou a conta do provedor |
-| `429` | Flood — pause os envios |
-| `500` | Credenciais/sessão Telegram não configuradas |
-
----
-
 ## Observações
 
 - Rode **uma única** instância por sessão Telegram.
-- Não versionar o `.env` (já está no `.gitignore`).
-- Em VPS, abra a porta `8000` no firewall (ou use Nginx/Caddy com HTTPS na frente).
+- Não versionar o `.env`.
+- Abra a porta `9647` no firewall se o ERP for chamar de fora.
+- O instalador **não** atualiza o sistema inteiro (`apt upgrade`), só instala pacotes Python faltantes.
