@@ -283,10 +283,12 @@ class TelegramService:
                     detail=f"Erro do Telegram: {name}: {message}",
                 ) from exc
 
+            # Resposta mínima para o gateway: ok + phone + username (telefone se não tiver @)
+            tg_username = getattr(user, "username", None) or phone
             return {
                 "ok": "enviado",
                 "phone": phone,
-                "telegram_username": phone,
+                "telegram_username": tg_username,
             }
 
     async def close(self) -> None:
