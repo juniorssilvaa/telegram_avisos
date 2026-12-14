@@ -1,16 +1,14 @@
 """
-Zulia Atende - POC SGP + Telegram MTProto
+Telegram Avisos — API MTProto para envio de avisos.
 
-Endpoints:
+Endpoints principais:
   GET  /health
   GET  /telegram/status
   POST /telegram/enviar
-  POST /sgp/cliente
-  POST /sgp/telegram/enviar
 
 Segurança:
   - Todas as rotas, exceto /health, exigem o header X-API-Key.
-  - Token do SGP, api_hash e sessão do Telegram ficam somente no .env/cofre.
+  - api_hash e sessão do Telegram ficam somente no .env/cofre.
   - Nunca coloque esses valores no código ou em logs.
 """
 
@@ -371,7 +369,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="Zulia Atende - SGP + Telegram MTProto",
+    title="Telegram Avisos",
     version="0.1.0",
     lifespan=lifespan,
     docs_url="/docs" if settings.enable_docs else None,
@@ -391,7 +389,7 @@ async def require_api_key(x_api_key: str = Header(default="", alias="X-API-Key")
 
 
 class TelegramSendRequest(BaseModel):
-    telefone: str = Field(..., examples=["+5594999999999"])
+    telefone: str = Field(..., examples=["+5511987654321"])
     mensagem: str = Field(..., min_length=1, max_length=4096)
 
 
@@ -416,7 +414,7 @@ class SGPEnviarTelegramRequest(SGPClienteRequest):
 
 @app.get("/health")
 async def health() -> dict[str, Any]:
-    return {"ok": True, "service": "sgp-telegram-mtproto"}
+    return {"ok": True, "service": "telegram-avisos"}
 
 
 @app.get("/telegram/status", dependencies=[Depends(require_api_key)])
