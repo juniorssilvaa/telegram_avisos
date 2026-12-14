@@ -283,22 +283,61 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 5) Subir API
+# 5) Serviço systemd (sobe agora + no reboot)
 # ---------------------------------------------------------------------------
-echo
-read -r -p "Iniciar a API agora em segundo plano (porta ${APP_PORT})? [S/n]: " START_API
-START_API="${START_API:-S}"
+SERVICE_NAME="telegram-avisos"
+SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
+VENV_PYTHON="${ROOT_DIR}/.venv/bin/python"
 
-if [[ "$START_API" =~ ^[sSyY]$ ]]; then
-  if command -v ss >/dev/null 2>&1 && ss -lnt | awk '{print $4}' | grep -Eq "[:.]${APP_PORT}\$"; then
-    echo "[AVISO] Porta ${APP_PORT} já em uso. Não vou iniciar outra instância."
-    echo "        Confira: ss -lntp | grep ${APP_PORT}"
-  else
-    nohup python app.py > api.log 2>&1 &
-    echo $! > api.pid
+echo
+echo "[INFO] Configurando serviço systemd (${SERVICE_NAME}) na porta ${APP_PORT}..."
+
+# Para processo manual antigo (nohup), se existir
+if [[ -f api.pid ]]; then
+  OLD_PID="$(tr -d ' \r\n' < api.pid || true)"
+  if [[ -n "${OLD_PID}" ]] && kill -0 "${OLD_PID}" 2>/dev/null; then
+    echo "[INFO] Encerrando processo antigo PID ${OLD_PID}..."
+    kill "${OLD_PID}" 2>/dev/null || true
     sleep 1
-    echo "[OK] API iniciada (PID $(cat api.pid)). Log: $ROOT_DIR/api.log"
   fi
+  rm -f api.pid
+fi
+
+need_root_apt tee "$SERVICE_FILE" >/dev/null <<EOF
+[Unit]
+Description=Telegram Avisos API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=${ROOT_DIR}
+# O app carrega o .env via python-dotenv (evita quebrar com TELEGRAM_SESSION)
+ExecStart=${VENV_PYTHON} ${ROOT_DIR}/app.py
+Restart=always
+RestartSec=5
+User=root
+Group=root
+
+# Logs no journald
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=${SERVICE_NAME}
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+need_root_apt systemctl daemon-reload
+need_root_apt systemctl enable "${SERVICE_NAME}.service"
+need_root_apt systemctl restart "${SERVICE_NAME}.service"
+sleep 2
+
+if need_root_apt systemctl is-active --quiet "${SERVICE_NAME}.service"; then
+  echo "[OK] Serviço ${SERVICE_NAME} ativo e habilitado no boot."
+else
+  echo "[ERRO] Serviço não ficou ativo. Veja: journalctl -u ${SERVICE_NAME} -n 50 --no-pager"
+  need_root_apt systemctl status "${SERVICE_NAME}.service" --no-pager || true
 fi
 
 # ---------------------------------------------------------------------------
@@ -319,6 +358,9 @@ cat <<EOF
 ========================================
   Instalação concluída
 ========================================
+
+Serviço: ${SERVICE_NAME} (porta ${APP_PORT})
+  Sobe automaticamente se o servidor reiniciar.
 
 X-API-Key (copie para o gateway do ERP):
 $API_KEY
@@ -345,8 +387,9 @@ Endpoint local: http://127.0.0.1:${APP_PORT}/telegram/enviar
 Endpoint VPS:   $GATEWAY_URL
 
 Comandos úteis:
-  tail -f api.log
-  kill \$(cat api.pid)          # parar
-  source .venv/bin/activate && python app.py
+  systemctl status ${SERVICE_NAME}
+  systemctl restart ${SERVICE_NAME}
+  systemctl stop ${SERVICE_NAME}
+  journalctl -u ${SERVICE_NAME} -f
 
 EOF

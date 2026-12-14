@@ -23,10 +23,16 @@ O `./install.sh` faz tudo no terminal:
 2. Cria `.venv` e instala dependências
 3. **Pede interativamente:** nome do provedor, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, telefone
 4. **Pede o código** recebido no Telegram (e 2FA, se houver)
-5. Pergunta se quer iniciar a API na porta `9647`
+5. Cria o serviço **systemd** `telegram-avisos` na porta `9647`, inicia agora e **sobe sozinho no reboot**
 6. **Mostra a `X-API-Key` e o JSON** pronto para o gateway do ERP
 
 Credenciais Telegram: https://my.telegram.org → API Development Tools.
+
+```bash
+systemctl status telegram-avisos
+systemctl restart telegram-avisos
+journalctl -u telegram-avisos -f
+```
 
 ---
 
