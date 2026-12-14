@@ -1,8 +1,8 @@
 # Telegram Avisos
 
-API em Python (FastAPI) para enviar avisos pelo Telegram usando a conta real do provedor. Pensada para montar no ERP/SGP via `POST /telegram/enviar`.
+API em Python (FastAPI) para enviar avisos pelo Telegram usando a conta real do provedor. Pensada para montar no ERP/gateway via `POST /telegram/enviar`.
 
-Porta interna: **9647**. Em produção use **domínio + HTTPS** (o SGP costuma rejeitar IP com HTTP).
+Porta interna: **9647**. Em produção use **domínio + HTTPS**.
 
 ---
 
@@ -38,7 +38,7 @@ journalctl -u telegram-avisos -f
 
 ---
 
-## Montagem no ERP / SGP
+## Montagem no ERP / gateway
 
 Use o JSON impresso no final do instalador. Modelo:
 
@@ -59,7 +59,7 @@ Use o JSON impresso no final do instalador. Modelo:
 }
 ```
 
-> Não use `http://IP:9647/...` no SGP — configure o domínio com HTTPS no instalador.
+> Prefira `https://SEU_DOMINIO/telegram/enviar` — configure o domínio no instalador.
 
 ### Body enviado
 
@@ -78,7 +78,7 @@ Use o JSON impresso no final do instalador. Modelo:
 |--------|------|------|-----|
 | `GET` | `/health` | não | Health check |
 | `GET` | `/telegram/status` | `X-API-Key` | Status da conta |
-| `POST` | `/telegram/enviar` | `X-API-Key` | **Usar no ERP/SGP** |
+| `POST` | `/telegram/enviar` | `X-API-Key` | **Usar no ERP** |
 
 ### Teste
 

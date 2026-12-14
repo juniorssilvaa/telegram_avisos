@@ -341,7 +341,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 6) Domínio + HTTPS (obrigatório para SGP / ERP)
+# 6) Domínio + HTTPS
 # ---------------------------------------------------------------------------
 PUBLIC_IP="$(curl -4 -fsS --max-time 5 ifconfig.me 2>/dev/null || true)"
 if [[ -z "$PUBLIC_IP" ]]; then
@@ -353,16 +353,15 @@ fi
 
 echo
 echo "----------------------------------------"
-echo "  Domínio com HTTPS (SGP / ERP)"
+echo "  Domínio com HTTPS"
 echo "----------------------------------------"
-echo "O SGP normalmente NÃO aceita URL só com IP e HTTP."
 echo "Use um domínio apontando (DNS A) para este servidor: ${PUBLIC_IP}"
 echo "Exemplo: telegram.seudominio.com.br"
 echo
 
 CURRENT_DOMAIN="$(read_env_value PUBLIC_DOMAIN)"
 DOMAIN=""
-read -r -p "Domínio para HTTPS (Enter para pular — não recomendado no SGP)${CURRENT_DOMAIN:+ [${CURRENT_DOMAIN}]}: " DOMAIN
+read -r -p "Domínio (Enter para pular)${CURRENT_DOMAIN:+ [${CURRENT_DOMAIN}]}: " DOMAIN
 DOMAIN="$(echo "${DOMAIN:-$CURRENT_DOMAIN}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
 DOMAIN="${DOMAIN#http://}"
 DOMAIN="${DOMAIN#https://}"
@@ -449,7 +448,7 @@ PY
   fi
 else
   echo
-  echo "[AVISO] Sem domínio HTTPS o SGP pode rejeitar a URL (IP + HTTP)."
+  echo "[AVISO] Sem domínio HTTPS o gateway pode rejeitar a URL (IP + HTTP)."
   echo "        Crie um DNS A apontando para ${PUBLIC_IP} e rode ./install.sh de novo."
 fi
 
@@ -466,7 +465,7 @@ Serviço: ${SERVICE_NAME} (porta interna ${APP_PORT})
   Sobe automaticamente se o servidor reiniciar.
 HTTPS/domínio: ${DOMAIN:-não configurado}
 
-X-API-Key (copie para o gateway do ERP / SGP):
+X-API-Key (copie para o gateway do ERP):
 $API_KEY
 
 JSON pronto para colar no ERP / gateway:
