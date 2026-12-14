@@ -341,7 +341,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 6) Gateway / X-API-Key
+# 6) Domínio + HTTPS (obrigatório para SGP / ERP)
 # ---------------------------------------------------------------------------
 PUBLIC_IP="$(curl -4 -fsS --max-time 5 ifconfig.me 2>/dev/null || true)"
 if [[ -z "$PUBLIC_IP" ]]; then
@@ -351,18 +351,122 @@ if [[ -z "$PUBLIC_IP" ]]; then
   PUBLIC_IP="IP_DA_VPS"
 fi
 
-GATEWAY_URL="http://${PUBLIC_IP}:${APP_PORT}/telegram/enviar"
+echo
+echo "----------------------------------------"
+echo "  Domínio com HTTPS (SGP / ERP)"
+echo "----------------------------------------"
+echo "O SGP normalmente NÃO aceita URL só com IP e HTTP."
+echo "Use um domínio apontando (DNS A) para este servidor: ${PUBLIC_IP}"
+echo "Exemplo: telegram.seudominio.com.br"
+echo
 
+CURRENT_DOMAIN="$(read_env_value PUBLIC_DOMAIN)"
+DOMAIN=""
+read -r -p "Domínio para HTTPS (Enter para pular — não recomendado no SGP)${CURRENT_DOMAIN:+ [${CURRENT_DOMAIN}]}: " DOMAIN
+DOMAIN="$(echo "${DOMAIN:-$CURRENT_DOMAIN}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+DOMAIN="${DOMAIN#http://}"
+DOMAIN="${DOMAIN#https://}"
+DOMAIN="${DOMAIN%%/*}"
+
+GATEWAY_URL="http://${PUBLIC_IP}:${APP_PORT}/telegram/enviar"
+HTTPS_OK="n"
+
+if [[ -n "$DOMAIN" ]]; then
+  CURRENT_EMAIL="$(read_env_value CERTBOT_EMAIL)"
+  CERTBOT_EMAIL="$(prompt_value "E-mail para o certificado Let's Encrypt" "$CURRENT_EMAIL")"
+
+  echo
+  echo "[INFO] Instalando Nginx + Certbot (sem apt upgrade)..."
+  need_root_apt apt-get update -y
+  need_root_apt apt-get install -y nginx certbot python3-certbot-nginx
+
+  NGINX_SITE="/etc/nginx/sites-available/${SERVICE_NAME}"
+  need_root_apt tee "$NGINX_SITE" >/dev/null <<EOF
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${DOMAIN};
+
+    location / {
+        proxy_pass http://127.0.0.1:${APP_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_read_timeout 120s;
+        proxy_connect_timeout 30s;
+    }
+}
+EOF
+
+  need_root_apt ln -sfn "$NGINX_SITE" "/etc/nginx/sites-enabled/${SERVICE_NAME}"
+  # Remove default se atrapalhar o mesmo server_name (não remove outros sites)
+  need_root_apt nginx -t
+  need_root_apt systemctl enable nginx
+  need_root_apt systemctl reload nginx || need_root_apt systemctl restart nginx
+
+  echo "[INFO] Emitindo certificado HTTPS para ${DOMAIN}..."
+  echo "       Confirme no DNS que ${DOMAIN} aponta para ${PUBLIC_IP} (portas 80/443 abertas)."
+  if need_root_apt certbot --nginx -d "$DOMAIN" \
+      --non-interactive --agree-tos -m "$CERTBOT_EMAIL" --redirect; then
+    HTTPS_OK="s"
+    GATEWAY_URL="https://${DOMAIN}/telegram/enviar"
+
+    # API só escuta localmente; Nginx publica o HTTPS
+    python - <<PY
+from pathlib import Path
+path = Path(".env")
+wanted = {
+    "HOST": "127.0.0.1",
+    "PORT": "${APP_PORT}",
+    "PUBLIC_DOMAIN": "${DOMAIN}",
+    "CERTBOT_EMAIL": "${CERTBOT_EMAIL}",
+}
+lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+seen = set()
+out = []
+for line in lines:
+    stripped = line.strip()
+    if stripped and not stripped.startswith("#") and "=" in line:
+        key = line.split("=", 1)[0].strip()
+        if key in wanted:
+            out.append(f"{key}={wanted[key]}")
+            seen.add(key)
+            continue
+    out.append(line)
+for key, value in wanted.items():
+    if key not in seen:
+        out.append(f"{key}={value}")
+path.write_text("\\n".join(out).rstrip() + "\\n", encoding="utf-8")
+PY
+    need_root_apt systemctl restart "${SERVICE_NAME}.service"
+    echo "[OK] HTTPS ativo: ${GATEWAY_URL}"
+  else
+    echo "[ERRO] Certbot falhou. Verifique DNS (A -> ${PUBLIC_IP}) e portas 80/443."
+    echo "       Depois rode de novo: ./install.sh"
+    GATEWAY_URL="http://${PUBLIC_IP}:${APP_PORT}/telegram/enviar"
+  fi
+else
+  echo
+  echo "[AVISO] Sem domínio HTTPS o SGP pode rejeitar a URL (IP + HTTP)."
+  echo "        Crie um DNS A apontando para ${PUBLIC_IP} e rode ./install.sh de novo."
+fi
+
+# ---------------------------------------------------------------------------
+# 7) Gateway / X-API-Key
+# ---------------------------------------------------------------------------
 cat <<EOF
 
 ========================================
   Instalação concluída
 ========================================
 
-Serviço: ${SERVICE_NAME} (porta ${APP_PORT})
+Serviço: ${SERVICE_NAME} (porta interna ${APP_PORT})
   Sobe automaticamente se o servidor reiniciar.
+HTTPS/domínio: ${DOMAIN:-não configurado}
 
-X-API-Key (copie para o gateway do ERP):
+X-API-Key (copie para o gateway do ERP / SGP):
 $API_KEY
 
 JSON pronto para colar no ERP / gateway:
@@ -383,13 +487,14 @@ JSON pronto para colar no ERP / gateway:
 }
 
 Arquivo .env: $ROOT_DIR/.env
-Endpoint local: http://127.0.0.1:${APP_PORT}/telegram/enviar
-Endpoint VPS:   $GATEWAY_URL
+Endpoint interno: http://127.0.0.1:${APP_PORT}/telegram/enviar
+Endpoint público: $GATEWAY_URL
 
 Comandos úteis:
   systemctl status ${SERVICE_NAME}
   systemctl restart ${SERVICE_NAME}
-  systemctl stop ${SERVICE_NAME}
   journalctl -u ${SERVICE_NAME} -f
+  nginx -t && systemctl reload nginx
+  certbot renew --dry-run
 
 EOF
