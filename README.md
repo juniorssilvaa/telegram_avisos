@@ -2,47 +2,37 @@
 
 API em Python (FastAPI) para enviar avisos pelo Telegram usando a conta real do provedor. Pensada para montar no ERP/gateway via `POST /telegram/enviar`.
 
-Porta padrão na VPS: **9647** (para não conflitar com outros serviços).
+Porta padrão na VPS: **9647**.
 
 ---
 
-## Instalação na VPS (recomendado)
+## Instalação na VPS (interativa)
 
 ```bash
-cd ~/telegram_avisos
-git pull
+cd ~
+rm -rf telegram_avisos   # só se for reinstalar do zero
+git clone https://github.com/juniorssilvaa/telegram_avisos.git
+cd telegram_avisos
 chmod +x install.sh
 ./install.sh
 ```
 
-O instalador:
+O `./install.sh` faz tudo no terminal:
 
-1. Instala **somente** o necessário (`python3`, `python3-venv`, `pip`, `curl`) — **não** faz `apt upgrade`
-2. Cria o `.venv` e instala as dependências
-3. Gera o `.env` com `HOST=0.0.0.0` e `PORT=9647`
-4. **Mostra a `X-API-Key` e o JSON pronto** para colar no gateway do ERP
-
-### Depois do install
-
-```bash
-# 1) Preencha no .env: TELEGRAM_API_ID, TELEGRAM_API_HASH, TELEGRAM_PHONE
-nano .env
-
-# 2) Login uma vez (código que chega no Telegram)
-source .venv/bin/activate
-python login.py
-
-# 3) Subir a API na porta 9647
-python app.py
-# ou em segundo plano:
-# nohup python app.py > api.log 2>&1 &
-```
+1. Instala só o necessário (`python3`, `venv`, `pip`) — **sem** `apt upgrade`
+2. Cria `.venv` e instala dependências
+3. **Pede interativamente:** nome do provedor, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, telefone
+4. **Pede o código** recebido no Telegram (e 2FA, se houver)
+5. Pergunta se quer iniciar a API na porta `9647`
+6. **Mostra a `X-API-Key` e o JSON** pronto para o gateway do ERP
 
 Credenciais Telegram: https://my.telegram.org → API Development Tools.
 
 ---
 
 ## Montagem no ERP / gateway
+
+Use o JSON impresso no final do instalador (já vem com a chave e o IP). Modelo:
 
 ```json
 {
@@ -60,10 +50,6 @@ Credenciais Telegram: https://my.telegram.org → API Development Tools.
   "set_msg": "mensagem"
 }
 ```
-
-- `url`: IP/domínio da VPS + porta **9647** + `/telegram/enviar`
-- `X-API-Key`: a mesma chave impressa pelo `./install.sh`
-- `set_to` / `set_msg`: mapeiam telefone e mensagem do ERP
 
 ### Body enviado
 
@@ -102,5 +88,4 @@ curl -X POST http://127.0.0.1:9647/telegram/enviar \
 
 - Rode **uma única** instância por sessão Telegram.
 - Não versionar o `.env`.
-- Abra a porta `9647` no firewall se o ERP for chamar de fora.
-- O instalador **não** atualiza o sistema inteiro (`apt upgrade`), só instala pacotes Python faltantes.
+- Abra a porta `9647` no firewall se o ERP chamar de fora.

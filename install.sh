@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instalador Telegram Avisos (VPS / Linux)
+# Instalador interativo Telegram Avisos (VPS / Linux)
 # Uso:
 #   chmod +x install.sh && ./install.sh
 #
@@ -40,7 +40,6 @@ install_system_deps() {
   need_root_apt apt-get update -y
 
   local pkgs=(python3 python3-pip python3-venv curl)
-  # Pacote venv alinhado à versão do Python (ex.: python3.13-venv no Debian)
   if command -v python3 >/dev/null 2>&1; then
     local py_ver
     py_ver="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || true)"
@@ -54,13 +53,41 @@ install_system_deps() {
   need_root_apt apt-get install -y "${pkgs[@]}"
 }
 
-# Sempre instala deps de sistema primeiro (Debian precisa de python3.X-venv)
+read_env_value() {
+  local key="$1"
+  if [[ -f .env ]]; then
+    grep -E "^${key}=" .env | head -n1 | cut -d= -f2- | tr -d '\r' || true
+  fi
+}
+
+prompt_value() {
+  local label="$1"
+  local current="${2:-}"
+  local value=""
+  if [[ -n "$current" ]]; then
+    read -r -p "${label} [${current}]: " value
+    if [[ -z "$value" ]]; then
+      value="$current"
+    fi
+  else
+    while [[ -z "$value" ]]; do
+      read -r -p "${label}: " value
+      if [[ -z "$value" ]]; then
+        echo "  (obrigatório)"
+      fi
+    done
+  fi
+  printf '%s' "$value"
+}
+
+# ---------------------------------------------------------------------------
+# 1) Sistema + venv + deps
+# ---------------------------------------------------------------------------
 install_system_deps
 
 PYTHON_BIN="$(command -v python3)"
 echo "Python: $($PYTHON_BIN --version)"
 
-# Sempre recria o .venv limpo nesta instalação
 if [[ -d .venv ]]; then
   echo "[INFO] Removendo .venv anterior..."
   rm -rf .venv
@@ -81,11 +108,10 @@ echo "Instalando dependências Python..."
 python -m pip install --upgrade pip >/dev/null
 python -m pip install -r requirements.txt
 
-API_KEY=""
-if [[ -f .env ]]; then
-  API_KEY="$(grep -E '^API_KEY=' .env | head -n1 | cut -d= -f2- | tr -d '\r' || true)"
-fi
-
+# ---------------------------------------------------------------------------
+# 2) API_KEY + .env base
+# ---------------------------------------------------------------------------
+API_KEY="$(read_env_value API_KEY)"
 if [[ -z "${API_KEY}" ]]; then
   API_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 fi
@@ -94,34 +120,32 @@ if [[ ! -f .env ]]; then
   if [[ -f .env.example ]]; then
     cp .env.example .env
   else
-    cat > .env <<EOF
-API_KEY=
-PROVIDER_NAME=Provedor
-TELEGRAM_API_ID=
-TELEGRAM_API_HASH=
-TELEGRAM_PHONE=+5511999999999
-TELEGRAM_SESSION=
-HOST=0.0.0.0
-PORT=${APP_PORT}
-ENABLE_DOCS=false
-EOF
+    touch .env
   fi
 fi
 
 export TELEGRAM_AVISOS_API_KEY="$API_KEY"
 export TELEGRAM_AVISOS_PORT="$APP_PORT"
+export TELEGRAM_AVISOS_HOST="0.0.0.0"
+export TELEGRAM_AVISOS_ENABLE_DOCS="false"
+export TELEGRAM_AVISOS_PROVIDER_NAME
+TELEGRAM_AVISOS_PROVIDER_NAME="$(read_env_value PROVIDER_NAME)"
+if [[ -z "${TELEGRAM_AVISOS_PROVIDER_NAME}" ]]; then
+  TELEGRAM_AVISOS_PROVIDER_NAME="Provedor"
+fi
+
 python - <<'PY'
 import os
 from pathlib import Path
 
 env_path = Path(".env")
-text = env_path.read_text(encoding="utf-8")
-lines = text.splitlines()
+lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
 wanted = {
     "API_KEY": os.environ["TELEGRAM_AVISOS_API_KEY"],
-    "HOST": "0.0.0.0",
+    "HOST": os.environ["TELEGRAM_AVISOS_HOST"],
     "PORT": os.environ["TELEGRAM_AVISOS_PORT"],
-    "ENABLE_DOCS": "false",
+    "ENABLE_DOCS": os.environ["TELEGRAM_AVISOS_ENABLE_DOCS"],
+    "PROVIDER_NAME": os.environ["TELEGRAM_AVISOS_PROVIDER_NAME"],
 }
 seen = set()
 out = []
@@ -144,6 +168,142 @@ except OSError:
     pass
 PY
 
+# ---------------------------------------------------------------------------
+# 3) Dados do Telegram (interativo)
+# ---------------------------------------------------------------------------
+echo
+echo "----------------------------------------"
+echo "  Configuração do Telegram"
+echo "  Obtenha API ID/Hash em:"
+echo "  https://my.telegram.org"
+echo "----------------------------------------"
+echo
+
+CURRENT_API_ID="$(read_env_value TELEGRAM_API_ID)"
+CURRENT_API_HASH="$(read_env_value TELEGRAM_API_HASH)"
+CURRENT_PHONE="$(read_env_value TELEGRAM_PHONE)"
+CURRENT_PROVIDER="$(read_env_value PROVIDER_NAME)"
+CURRENT_SESSION="$(read_env_value TELEGRAM_SESSION)"
+
+PROVIDER_NAME="$(prompt_value "Nome do provedor" "$CURRENT_PROVIDER")"
+TELEGRAM_API_ID="$(prompt_value "TELEGRAM_API_ID" "$CURRENT_API_ID")"
+TELEGRAM_API_HASH="$(prompt_value "TELEGRAM_API_HASH" "$CURRENT_API_HASH")"
+TELEGRAM_PHONE="$(prompt_value "Telefone da conta (+55DDDNUMERO)" "$CURRENT_PHONE")"
+
+if ! [[ "$TELEGRAM_API_ID" =~ ^[0-9]+$ ]]; then
+  echo "ERRO: TELEGRAM_API_ID deve ser numérico."
+  exit 1
+fi
+
+export TELEGRAM_AVISOS_PROVIDER_NAME="$PROVIDER_NAME"
+export TELEGRAM_AVISOS_TELEGRAM_API_ID="$TELEGRAM_API_ID"
+export TELEGRAM_AVISOS_TELEGRAM_API_HASH="$TELEGRAM_API_HASH"
+export TELEGRAM_AVISOS_TELEGRAM_PHONE="$TELEGRAM_PHONE"
+export TELEGRAM_AVISOS_API_KEY="$API_KEY"
+export TELEGRAM_AVISOS_HOST="0.0.0.0"
+export TELEGRAM_AVISOS_PORT="$APP_PORT"
+export TELEGRAM_AVISOS_ENABLE_DOCS="false"
+
+python - <<'PY'
+import os
+from pathlib import Path
+
+env_path = Path(".env")
+lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+wanted = {
+    "API_KEY": os.environ["TELEGRAM_AVISOS_API_KEY"],
+    "PROVIDER_NAME": os.environ["TELEGRAM_AVISOS_PROVIDER_NAME"],
+    "TELEGRAM_API_ID": os.environ["TELEGRAM_AVISOS_TELEGRAM_API_ID"],
+    "TELEGRAM_API_HASH": os.environ["TELEGRAM_AVISOS_TELEGRAM_API_HASH"],
+    "TELEGRAM_PHONE": os.environ["TELEGRAM_AVISOS_TELEGRAM_PHONE"],
+    "HOST": os.environ["TELEGRAM_AVISOS_HOST"],
+    "PORT": os.environ["TELEGRAM_AVISOS_PORT"],
+    "ENABLE_DOCS": os.environ["TELEGRAM_AVISOS_ENABLE_DOCS"],
+}
+seen = set()
+out = []
+for line in lines:
+    stripped = line.strip()
+    if stripped and not stripped.startswith("#") and "=" in line:
+        key = line.split("=", 1)[0].strip()
+        if key in wanted:
+            out.append(f"{key}={wanted[key]}")
+            seen.add(key)
+            continue
+    out.append(line)
+for key, value in wanted.items():
+    if key not in seen:
+        out.append(f"{key}={value}")
+# Garante chave de sessão presente (login.py preenche)
+if "TELEGRAM_SESSION" not in seen and not any(
+    ln.strip().startswith("TELEGRAM_SESSION=") for ln in out
+):
+    out.append("TELEGRAM_SESSION=")
+env_path.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
+try:
+    env_path.chmod(0o600)
+except OSError:
+    pass
+PY
+
+# ---------------------------------------------------------------------------
+# 4) Login Telegram (código + 2FA)
+# ---------------------------------------------------------------------------
+echo
+echo "----------------------------------------"
+echo "  Login no Telegram"
+echo "  Vai chegar um código no app/Telegram."
+echo "----------------------------------------"
+echo
+
+DO_LOGIN="s"
+if [[ -n "$CURRENT_SESSION" ]]; then
+  read -r -p "Já existe TELEGRAM_SESSION. Fazer login de novo? [s/N]: " DO_LOGIN
+  DO_LOGIN="${DO_LOGIN:-n}"
+fi
+
+if [[ "$DO_LOGIN" =~ ^[sSyY]$ ]]; then
+  # Limpa sessão antiga para forçar novo código
+  if [[ -n "$CURRENT_SESSION" ]]; then
+    python - <<'PY'
+from pathlib import Path
+path = Path(".env")
+lines = []
+for line in path.read_text(encoding="utf-8").splitlines():
+    if line.strip().startswith("TELEGRAM_SESSION="):
+        lines.append("TELEGRAM_SESSION=")
+    else:
+        lines.append(line)
+path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+PY
+  fi
+  python login.py
+else
+  echo "[INFO] Mantendo sessão Telegram existente."
+fi
+
+# ---------------------------------------------------------------------------
+# 5) Subir API
+# ---------------------------------------------------------------------------
+echo
+read -r -p "Iniciar a API agora em segundo plano (porta ${APP_PORT})? [S/n]: " START_API
+START_API="${START_API:-S}"
+
+if [[ "$START_API" =~ ^[sSyY]$ ]]; then
+  if command -v ss >/dev/null 2>&1 && ss -lnt | awk '{print $4}' | grep -Eq "[:.]${APP_PORT}\$"; then
+    echo "[AVISO] Porta ${APP_PORT} já em uso. Não vou iniciar outra instância."
+    echo "        Confira: ss -lntp | grep ${APP_PORT}"
+  else
+    nohup python app.py > api.log 2>&1 &
+    echo $! > api.pid
+    sleep 1
+    echo "[OK] API iniciada (PID $(cat api.pid)). Log: $ROOT_DIR/api.log"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 6) Gateway / X-API-Key
+# ---------------------------------------------------------------------------
 PUBLIC_IP="$(curl -4 -fsS --max-time 5 ifconfig.me 2>/dev/null || true)"
 if [[ -z "$PUBLIC_IP" ]]; then
   PUBLIC_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
@@ -153,13 +313,6 @@ if [[ -z "$PUBLIC_IP" ]]; then
 fi
 
 GATEWAY_URL="http://${PUBLIC_IP}:${APP_PORT}/telegram/enviar"
-
-if command -v ss >/dev/null 2>&1; then
-  if ss -lnt | awk '{print $4}' | grep -Eq "[:.]${APP_PORT}\$"; then
-    echo
-    echo "[AVISO] A porta ${APP_PORT} já parece em uso. Confira com: ss -lntp | grep ${APP_PORT}"
-  fi
-fi
 
 cat <<EOF
 
@@ -187,19 +340,13 @@ JSON pronto para colar no ERP / gateway:
   "set_msg": "mensagem"
 }
 
-Próximos passos:
-  1) Edite o .env e preencha TELEGRAM_API_ID, TELEGRAM_API_HASH e TELEGRAM_PHONE
-     (obtenha em https://my.telegram.org)
-  2) Faça login uma vez:
-       source .venv/bin/activate
-       python login.py
-  3) Suba a API (porta ${APP_PORT}):
-       python app.py
-     ou em segundo plano:
-       nohup python app.py > api.log 2>&1 &
-
 Arquivo .env: $ROOT_DIR/.env
 Endpoint local: http://127.0.0.1:${APP_PORT}/telegram/enviar
 Endpoint VPS:   $GATEWAY_URL
+
+Comandos úteis:
+  tail -f api.log
+  kill \$(cat api.pid)          # parar
+  source .venv/bin/activate && python app.py
 
 EOF
