@@ -284,11 +284,9 @@ class TelegramService:
                 ) from exc
 
             return {
-                "ok": True,
+                "ok": "enviado",
                 "phone": phone,
-                "telegram_user_id": user.id,
-                "telegram_username": getattr(user, "username", None),
-                "telegram_message_id": message.id,
+                "telegram_username": phone,
             }
 
     async def close(self) -> None:
