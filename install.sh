@@ -71,20 +71,23 @@ ensure_python() {
 
 ensure_python
 
-# Remove .venv quebrado de tentativas anteriores
-if [[ -d .venv ]] && [[ ! -x .venv/bin/python3 ]]; then
+# Remove .venv quebrado de tentativas anteriores (sem activate / sem python)
+if [[ -d .venv ]] && { [[ ! -f .venv/bin/activate ]] || [[ ! -x .venv/bin/python3 ]]; }; then
   echo "[INFO] Removendo .venv incompleto..."
   rm -rf .venv
 fi
 
 if [[ ! -d .venv ]]; then
   echo "Criando ambiente virtual (.venv)..."
-  if ! "$PYTHON_BIN" -m venv .venv; then
-    echo "[INFO] Falha ao criar venv — instalando pacotes e tentando novamente..."
-    install_system_deps
-    rm -rf .venv
-    "$PYTHON_BIN" -m venv .venv
-  fi
+  # Garante python3-venv antes de criar (Debian precisa disso)
+  install_system_deps
+  rm -rf .venv
+  "$PYTHON_BIN" -m venv .venv
+fi
+
+if [[ ! -f .venv/bin/activate ]]; then
+  echo "ERRO: .venv/bin/activate não existe. Rode: rm -rf .venv && ./install.sh"
+  exit 1
 fi
 
 # shellcheck disable=SC1091
