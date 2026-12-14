@@ -54,39 +54,23 @@ install_system_deps() {
   need_root_apt apt-get install -y "${pkgs[@]}"
 }
 
-ensure_python() {
-  if ! command -v python3 >/dev/null 2>&1; then
-    install_system_deps
-  fi
+# Sempre instala deps de sistema primeiro (Debian precisa de python3.X-venv)
+install_system_deps
 
-  PYTHON_BIN="$(command -v python3)"
-  echo "Python: $($PYTHON_BIN --version)"
+PYTHON_BIN="$(command -v python3)"
+echo "Python: $($PYTHON_BIN --version)"
 
-  # Testa se venv/ensurepip funciona; se não, instala deps e tenta de novo
-  if ! "$PYTHON_BIN" -c 'import ensurepip' >/dev/null 2>&1; then
-    echo "[INFO] python3-venv / ensurepip ausente — instalando..."
-    install_system_deps
-  fi
-}
-
-ensure_python
-
-# Remove .venv quebrado de tentativas anteriores (sem activate / sem python)
-if [[ -d .venv ]] && { [[ ! -f .venv/bin/activate ]] || [[ ! -x .venv/bin/python3 ]]; }; then
-  echo "[INFO] Removendo .venv incompleto..."
+# Sempre recria o .venv limpo nesta instalação
+if [[ -d .venv ]]; then
+  echo "[INFO] Removendo .venv anterior..."
   rm -rf .venv
 fi
 
-if [[ ! -d .venv ]]; then
-  echo "Criando ambiente virtual (.venv)..."
-  # Garante python3-venv antes de criar (Debian precisa disso)
-  install_system_deps
-  rm -rf .venv
-  "$PYTHON_BIN" -m venv .venv
-fi
+echo "Criando ambiente virtual (.venv)..."
+"$PYTHON_BIN" -m venv .venv
 
 if [[ ! -f .venv/bin/activate ]]; then
-  echo "ERRO: .venv/bin/activate não existe. Rode: rm -rf .venv && ./install.sh"
+  echo "ERRO: falha ao criar .venv. Confira: apt install -y python3-venv python3.13-venv"
   exit 1
 fi
 
